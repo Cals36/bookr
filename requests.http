@@ -1,0 +1,58 @@
+# Test the whole booking flow with the "REST Client" extension in VS Code
+# (or Thunder Client). Click "Send Request" above each ### block, top to bottom.
+# Change @date to any future weekday the business is open.
+
+@base = http://localhost:4000/api
+@date = 2026-12-14
+
+### 1. Register an owner (change the email if you've run this before)
+# @name owner
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ "name": "Thandi", "email": "thandi@example.com", "password": "password123", "role": "OWNER" }
+
+### 2. Create a business
+# @name business
+POST {{base}}/businesses
+Authorization: Bearer {{owner.response.body.token}}
+Content-Type: application/json
+
+{ "name": "Fade Factory", "description": "Barber shop", "opensAt": "09:00", "closesAt": "17:00", "openDays": [1,2,3,4,5,6] }
+
+### 3. Add a service
+# @name service
+POST {{base}}/businesses/{{business.response.body.business.id}}/services
+Authorization: Bearer {{owner.response.body.token}}
+Content-Type: application/json
+
+{ "name": "Haircut", "durationMin": 30, "priceCents": 15000 }
+
+### 4. Register a customer
+# @name customer
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ "name": "Sam", "email": "sam@example.com", "password": "password123", "role": "CUSTOMER" }
+
+### 5. See free slots
+# @name slots
+GET {{base}}/businesses/{{business.response.body.business.id}}/availability?serviceId={{service.response.body.service.id}}&date={{date}}
+
+### 6. Book the first free slot
+# @name booking
+POST {{base}}/bookings
+Authorization: Bearer {{customer.response.body.token}}
+Content-Type: application/json
+
+{ "serviceId": {{service.response.body.service.id}}, "startsAt": "{{slots.response.body.$.slots[0]}}" }
+
+### 7. Send step 6 again: you should get 409 "That time was just booked"
+
+### 8. The owner's view of all bookings
+GET {{base}}/businesses/{{business.response.body.business.id}}/bookings
+Authorization: Bearer {{owner.response.body.token}}
+
+### 9. Cancel it, then re-run step 5 to see the slot return
+PATCH {{base}}/bookings/{{booking.response.body.booking.id}}/cancel
+Authorization: Bearer {{customer.response.body.token}}

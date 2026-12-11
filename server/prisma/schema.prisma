@@ -1,0 +1,69 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// SQLite needs no install, which keeps setup easy. To move to PostgreSQL later,
+// change the provider to "postgresql" and point DATABASE_URL at your Postgres server.
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int        @id @default(autoincrement())
+  email        String     @unique
+  name         String
+  // Only the bcrypt hash is stored, never the password itself.
+  passwordHash String
+  // SQLite has no enum support in Prisma 5, so roles are plain strings: CUSTOMER, OWNER, ADMIN.
+  role         String     @default("CUSTOMER")
+  createdAt    DateTime   @default(now())
+  businesses   Business[]
+  bookings     Booking[]
+}
+
+model Business {
+  id          Int       @id @default(autoincrement())
+  name        String
+  description String    @default("")
+  // Opening hours as minutes after midnight in the business's local time (09:00 = 540).
+  opensAt     Int
+  closesAt    Int
+  // Open weekdays as comma-separated numbers, 0 = Sunday ... 6 = Saturday.
+  openDays    String    @default("1,2,3,4,5")
+  ownerId     Int
+  owner       User      @relation(fields: [ownerId], references: [id])
+  services    Service[]
+  bookings    Booking[]
+  createdAt   DateTime  @default(now())
+}
+
+model Service {
+  id          Int       @id @default(autoincrement())
+  name        String
+  durationMin Int
+  // Money is stored as whole cents to avoid floating-point rounding errors.
+  priceCents  Int
+  businessId  Int
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookings    Booking[]
+}
+
+model Booking {
+  id         Int      @id @default(autoincrement())
+  // Stored in UTC; the API converts to the business's local time when building slots.
+  startsAt   DateTime
+  endsAt     DateTime
+  // CONFIRMED or CANCELLED. Cancelled bookings stay for history but free up the slot.
+  status     String   @default("CONFIRMED")
+  customerId Int
+  customer   User     @relation(fields: [customerId], references: [id])
+  serviceId  Int
+  service    Service  @relation(fields: [serviceId], references: [id])
+  businessId Int
+  business   Business @relation(fields: [businessId], references: [id])
+  createdAt  DateTime @default(now())
+
+  // Speeds up the overlap check that runs on every booking attempt.
+  @@index([businessId, startsAt])
+}
