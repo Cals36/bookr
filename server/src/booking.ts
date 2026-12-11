@@ -55,6 +55,17 @@ bookingRouter.get("/businesses", async (_req, res) => {
   res.json({ businesses: await prisma.business.findMany({ include: { services: true }, orderBy: { name: "asc" } }) });
 });
 
+// The signed-in owner's own businesses. Declared before /businesses/:id so that
+// "mine" is matched here instead of being treated as an id.
+bookingRouter.get("/businesses/mine", requireAuth, requireRole("OWNER"), async (_req, res) => {
+  const businesses = await prisma.business.findMany({
+    where: { ownerId: res.locals.userId },
+    include: { services: true },
+    orderBy: { name: "asc" },
+  });
+  res.json({ businesses });
+});
+
 bookingRouter.get("/businesses/:id", async (req, res) => {
   const business = await prisma.business.findUnique({ where: { id: Number(req.params.id) }, include: { services: true } });
   if (!business) return res.status(404).json({ error: "Business not found." });

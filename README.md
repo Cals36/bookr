@@ -1,45 +1,62 @@
 # Bookr
 
-A full-stack booking platform. Customers book time slots with local businesses, and business owners manage their services and bookings. Two people can never book the same slot.
+A full-stack booking platform. Customers find local businesses and book time slots, and business owners manage their services and bookings. Two people can never book the same slot.
 
 ## Features
 
-- Register and log in, with passwords hashed using bcrypt and sessions handled by JWT
-- Three roles: customer, business owner and admin, enforced on the server
-- Owners create a business with opening hours and add services with a duration and price
-- Availability endpoint that lists every free slot for a service on a given date
-- Booking, cancelling and an owner view of all bookings
-- Double-booking protection (see below)
+- Customer and owner registration and login (JWT-based authentication, bcrypt password hashing)
+- Three roles (customer, owner, admin) enforced on the server
+- Business discovery: browse businesses, opening hours, services and prices
+- Booking flow: pick a service and date, see free times, book, and cancel
+- Customer area: "My bookings" with upcoming and cancelled bookings
+- Owner dashboard: create businesses, add services, see and cancel bookings
+- Double-booking protection (below), covered by automated tests
 
 ## Double-booking protection
 
-The overlap check and the insert run inside one database transaction, so two customers can't both pass the check and take the same slot. The second attempt is rejected:
+The overlap check and the insert run inside one database transaction, so two customers can't both take the same slot. The second attempt is rejected:
 
 ![409 Conflict when booking a slot that is already taken](docs/double-booking-409.png)
+
+Design notes: [docs/double-booking.md](docs/double-booking.md)
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
+| Front end | React, TypeScript, Vite, React Router |
 | API | Node.js, Express, TypeScript |
-| Database | Prisma with SQLite (switchable to PostgreSQL) |
-| Auth | JWT, bcrypt, role-based access |
-| Front end | React and TypeScript with Vite (login screen done, booking screens in progress) |
+| Database | Prisma with SQLite (PostgreSQL planned for production) |
+| Auth | JWT, bcrypt, role-based access control |
+| Tests | Vitest and Supertest |
 
-## Run the API
+## Run it
 
-Needs Node.js 20 or newer.
+Needs Node.js 20 or newer. Use two terminals.
 
+**API** (http://localhost:4000)
 ```bash
 cd server
 npm install
-copy .env.example .env      # on macOS/Linux use: cp .env.example .env
-# open .env and set JWT_SECRET (the command to generate one is inside the file)
+copy .env.example .env      # macOS/Linux: cp .env.example .env
+# open .env and set JWT_SECRET (a command to generate one is inside the file)
 npx prisma migrate dev --name init
-npm run dev                 # http://localhost:4000
+npm run dev
 ```
 
-To try the whole booking flow, install the **REST Client** extension in VS Code, open `requests.http`, and click **Send Request** on each step from top to bottom.
+**Front end** (http://localhost:5173)
+```bash
+cd client
+npm install
+npm run dev
+```
+
+**Tests**
+```bash
+cd server
+npm test
+```
+Tests use their own database file (`prisma/test.db`), so they never touch your development data.
 
 ## API endpoints
 
@@ -50,6 +67,7 @@ To try the whole booking flow, install the **REST Client** extension in VS Code,
 | GET | /api/me | logged in |
 | GET | /api/admin/users | ADMIN only |
 | GET | /api/businesses, /api/businesses/:id | public |
+| GET | /api/businesses/mine | OWNER |
 | POST | /api/businesses | OWNER |
 | POST | /api/businesses/:id/services | OWNER of that business |
 | GET | /api/businesses/:id/availability?serviceId=&date=YYYY-MM-DD | public |
@@ -58,13 +76,41 @@ To try the whole booking flow, install the **REST Client** extension in VS Code,
 | GET | /api/businesses/:id/bookings | OWNER of that business |
 | PATCH | /api/bookings/:id/cancel | the customer or the business owner |
 
-To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Never commit your `.env` file.
+To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Never commit your `.env` file. `requests.http` lets you try the API from VS Code with the REST Client extension.
 
-## Roadmap
+## Still to build
 
-- [x] Authentication and roles
-- [x] Businesses, services and availability
-- [x] Bookings with double-booking protection
-- [ ] React screens: business list, slot picker, My bookings, owner dashboard
-- [ ] Automated tests and CI
-- [ ] Deployed live demo
+**Product**
+- [ ] Admin dashboard (users, roles, platform activity)
+- [ ] Rescheduling appointments
+- [ ] Different opening hours per day, and holidays or blocked dates
+- [ ] Buffer times, minimum notice and cancellation policies
+- [ ] Staff members, each with their own availability
+- [ ] Email confirmations and reminders
+- [ ] Business search, filters and pagination
+- [ ] Per-business time zones (currently South African time for every business)
+
+**Engineering**
+- [ ] Request validation with Zod
+- [ ] Rate limiting on login and registration
+- [ ] Front-end tests (Playwright) and more API tests
+- [ ] Move to PostgreSQL, ideally with an exclusion constraint for bookings
+- [ ] Refresh tokens and httpOnly cookies instead of localStorage
+- [ ] Structured logging and error monitoring
+- [ ] OpenAPI (Swagger) documentation
+- [ ] GitHub Actions CI to run the tests on every push
+- [ ] Deploy the front end, API and database
+
+**Later, only once real businesses are using it**
+- [ ] Online payments and deposits (for example PayFast)
+- [ ] Subscription plans
+- [ ] Customer reviews and ratings
+- [ ] Business analytics
+- [ ] WhatsApp notifications
+- [ ] Mobile app
+
+## Known limitations
+
+- Each business has one provider, so a slot taken by one customer is taken for everyone.
+- Every open day shares the same opening hours.
+- Sessions last one hour and there is no refresh token yet.

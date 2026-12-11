@@ -1,82 +1,50 @@
-import { FormEvent, useEffect, useState } from "react";
+import { ReactElement } from "react";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { Role } from "./api";
+import { useAuth } from "./auth";
+import BusinessPage from "./pages/Business";
+import Dashboard from "./pages/Dashboard";
+import Home from "./pages/Home";
+import Login from "./pages/Login";
+import MyBookings from "./pages/MyBookings";
 
-const API = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
-
-type User = { id: number; email: string; name: string; role: string };
+// Route guard. This only improves the experience: the server still enforces every
+// permission, so hiding a page here is never the real protection.
+function RequireRole({ role, children }: { role: Role; children: ReactElement }) {
+  const { user, loading } = useAuth();
+  if (loading) return <p>Loading…</p>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== role) return <Navigate to="/" replace />;
+  return children;
+}
 
 export default function App() {
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [user, setUser] = useState<User | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  // On first load, restore the session if a saved token is still valid.
-  // localStorage is fine for learning; httpOnly cookies are safer against XSS in production.
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) return setLoading(false);
-    fetch(API + "/api/me", { headers: { Authorization: "Bearer " + token } })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((data) => setUser(data.user))
-      .catch(() => localStorage.removeItem("token"))
-      .finally(() => setLoading(false));
-  }, []);
-
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError("");
-    const body = Object.fromEntries(new FormData(e.currentTarget));
-    try {
-      const res = await fetch(API + "/api/auth/" + mode, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!res.ok) return setError(data.error ?? "Something went wrong.");
-      localStorage.setItem("token", data.token);
-      setUser(data.user);
-    } catch {
-      setError("Couldn't reach the server. Is the API running?");
-    }
-  }
-
-  function logout() {
-    localStorage.removeItem("token");
-    setUser(null);
-  }
-
-  if (loading) return <p>Loading…</p>;
-
-  if (user) {
-    return (
-      <main style={{ maxWidth: 420, margin: "48px auto" }}>
-        <h1>Welcome, {user.name}</h1>
-        <p>{user.email} · role: {user.role}</p>
-        <button onClick={logout}>Log out</button>
-      </main>
-    );
-  }
-
+  const { user, logout } = useAuth();
   return (
-    <main style={{ maxWidth: 420, margin: "48px auto" }}>
-      <h1>{mode === "login" ? "Log in" : "Create account"}</h1>
-      <form onSubmit={submit} style={{ display: "grid", gap: 10 }}>
-        {mode === "register" && <input name="name" placeholder="Name" required />}
-        <input name="email" type="email" placeholder="Email" required />
-        <input name="password" type="password" placeholder="Password (8+ characters)" minLength={8} required />
-        {mode === "register" && (
-          <select name="role" defaultValue="CUSTOMER">
-            <option value="CUSTOMER">I want to book services</option>
-            <option value="OWNER">I run a business</option>
-          </select>
-        )}
-        <button type="submit">{mode === "login" ? "Log in" : "Sign up"}</button>
-      </form>
-      {error && <p role="alert" style={{ color: "crimson" }}>{error}</p>}
-      <button onClick={() => { setError(""); setMode(mode === "login" ? "register" : "login"); }}>
-        {mode === "login" ? "Need an account? Sign up" : "Have an account? Log in"}
-      </button>
-    </main>
+    <>
+      <header className="nav">
+        <Link to="/" className="brand">Bookr</Link>
+        <nav>
+          <Link to="/">Browse</Link>
+          {user?.role === "CUSTOMER" && <Link to="/my-bookings">My bookings</Link>}
+          {user?.role === "OWNER" && <Link to="/dashboard">Dashboard</Link>}
+          {user ? (
+            <button className="link" onClick={logout}>Log out ({user.name})</button>
+          ) : (
+            <Link to="/login">Log in</Link>
+          )}
+        </nav>
+      </header>
+      <main>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/business/:id" element={<BusinessPage />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/my-bookings" element={<RequireRole role="CUSTOMER"><MyBookings /></RequireRole>} />
+          <Route path="/dashboard" element={<RequireRole role="OWNER"><Dashboard /></RequireRole>} />
+          <Route path="*" element={<p>Page not found.</p>} />
+        </Routes>
+      </main>
+    </>
   );
 }
