@@ -16,7 +16,7 @@ A full-stack booking platform. Customers find local businesses and book time slo
 
 ## Double-booking protection
 
-The overlap check and the insert run inside one database transaction, so two customers can't both take the same slot. The second attempt is rejected:
+The overlap check and the insert run inside one database transaction, so two customers can't both take the same slot. The second attempt is rejected. If the database reports it is busy, the request is retried a few times before an answer is given:
 
 ![409 Conflict when booking a slot that is already taken](docs/double-booking-409.png)
 
@@ -31,6 +31,7 @@ Design notes: [docs/double-booking.md](docs/double-booking.md)
 | Database | Prisma with SQLite (PostgreSQL planned for production) |
 | Auth | JWT, bcrypt, role-based access control |
 | Tests | Vitest and Supertest |
+| CI | GitHub Actions type-checks, builds and tests on every push |
 
 ## Run it
 
@@ -107,7 +108,7 @@ To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Ne
 - [ ] Refresh tokens and httpOnly cookies instead of localStorage
 - [ ] Structured logging and error monitoring
 - [ ] OpenAPI (Swagger) documentation
-- [ ] GitHub Actions CI to run the tests on every push
+- [x] GitHub Actions CI to run the tests on every push
 - [ ] Deploy the front end, API and database
 
 **Later, only once real businesses are using it**
@@ -120,6 +121,7 @@ To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Ne
 
 ## Known limitations
 
+- SQLite allows one writer at a time. Bursts of simultaneous bookings are retried automatically, but PostgreSQL is the plan for production.
 - Each business has one provider, so a slot taken by one customer is taken for everyone.
 - Every open day shares the same opening hours.
 - Sessions last one hour and there is no refresh token yet.
