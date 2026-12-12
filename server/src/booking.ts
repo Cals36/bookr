@@ -42,11 +42,13 @@ bookingRouter.param("id", (_req, res, next, value) =>
   /^\d+$/.test(value) ? next() : res.status(400).json({ error: "Invalid id." }),
 );
 
+// Returns the business if the signed-in user owns it, otherwise the HTTP status and message to send.
+// The "ok" flag lets TypeScript tell the two outcomes apart.
 async function ownedBusiness(businessId: number, userId: number) {
   const business = await prisma.business.findUnique({ where: { id: businessId } });
-  if (!business) return { error: 404, message: "Business not found." } as const;
-  if (business.ownerId !== userId) return { error: 403, message: "That isn't your business." } as const;
-  return { business } as const;
+  if (!business) return { ok: false, status: 404, message: "Business not found." } as const;
+  if (business.ownerId !== userId) return { ok: false, status: 403, message: "That isn't your business." } as const;
+  return { ok: true, business } as const;
 }
 
 // ---------- Businesses and services ----------
@@ -92,7 +94,7 @@ bookingRouter.post("/businesses", requireAuth, requireRole("OWNER"), async (req,
 
 bookingRouter.post("/businesses/:id/services", requireAuth, requireRole("OWNER"), async (req, res) => {
   const owned = await ownedBusiness(Number(req.params.id), res.locals.userId);
-  if ("error" in owned) return res.status(owned.error).json({ error: owned.message });
+  if (!owned.ok) return res.status(owned.status).json({ error: owned.message });
 
   const { name, durationMin, priceCents } = req.body ?? {};
   if (typeof name !== "string" || !name.trim()) return res.status(400).json({ error: "Enter a service name." });
@@ -191,7 +193,7 @@ bookingRouter.get("/bookings/mine", requireAuth, async (_req, res) => {
 
 bookingRouter.get("/businesses/:id/bookings", requireAuth, requireRole("OWNER"), async (req, res) => {
   const owned = await ownedBusiness(Number(req.params.id), res.locals.userId);
-  if ("error" in owned) return res.status(owned.error).json({ error: owned.message });
+  if (!owned.ok) return res.status(owned.status).json({ error: owned.message });
   const bookings = await prisma.booking.findMany({
     where: { businessId: owned.business.id },
     include: { service: true, customer: { select: { name: true, email: true } } },

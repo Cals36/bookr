@@ -1,11 +1,13 @@
 import { FormEvent, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Role } from "../api";
 import { useAuth } from "../auth";
 
 export default function Login() {
   const { login, register } = useAuth();
   const navigate = useNavigate();
+  // Set by the business page when it sent a logged-out visitor here.
+  const from = (useLocation().state as { from?: string } | null)?.from;
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,8 +24,9 @@ export default function Login() {
         mode === "login"
           ? await login(email, password)
           : await register(String(f.get("name")), email, password, f.get("role") as Role);
-      // Send owners to their dashboard and everyone else to the business list.
-      navigate(user.role === "OWNER" ? "/dashboard" : "/");
+      // Owners go to their dashboard; customers return to where they were. The startsWith
+      // check keeps the target an internal path.
+      navigate(user.role === "OWNER" ? "/dashboard" : from?.startsWith("/") ? from : "/");
     } catch (err) {
       setError((err as Error).message);
     } finally {

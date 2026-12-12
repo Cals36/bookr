@@ -1,0 +1,46 @@
+name: CI
+
+# Runs on every push to main and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      # npm ci installs exactly what package-lock.json says, so CI matches your machine.
+      - run: npm ci
+      - run: npx prisma generate
+      # Type-check the API. Vitest and tsx skip type checking, so this catches errors they miss.
+      - run: npm run build
+      - run: npm test
+        env:
+          # Tests run against their own SQLite file; vitest.config.ts supplies the rest.
+          NODE_ENV: test
+
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      # Type-checks the React app, then builds it the way a production deploy would.
+      - run: npm run build

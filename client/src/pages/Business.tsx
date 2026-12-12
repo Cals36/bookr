@@ -36,7 +36,8 @@ export default function BusinessPage() {
 
   async function book(startsAt: string) {
     setMessage(null);
-    if (!user) return navigate("/login");
+    // Remember this page so logging in sends the customer straight back here.
+    if (!user) return navigate("/login", { state: { from: "/business/" + id } });
     if (user.role !== "CUSTOMER") {
       return setMessage({ kind: "info", text: "Only customer accounts can book. Log in with a customer account." });
     }

@@ -1,5 +1,7 @@
 # Bookr
 
+![CI](https://github.com/Cals36/bookr/actions/workflows/ci.yml/badge.svg)
+
 A full-stack booking platform. Customers find local businesses and book time slots, and business owners manage their services and bookings. Two people can never book the same slot.
 
 ## Features
@@ -43,6 +45,13 @@ copy .env.example .env      # macOS/Linux: cp .env.example .env
 npx prisma migrate dev --name init
 npm run dev
 ```
+
+**Sample data (optional)**
+```bash
+cd server
+npm run seed
+```
+Adds three demo businesses owned by `demo-owner@bookr.test` (password `demo12345`). It is safe to run more than once.
 
 **Front end** (http://localhost:5173)
 ```bash
