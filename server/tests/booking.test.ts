@@ -185,7 +185,9 @@ describe("concurrency", () => {
     const statuses = results.map((r) => r.status);
 
     expect(statuses.filter((s) => s === 201)).toHaveLength(1);
-    expect(statuses.filter((s) => s === 409)).toHaveLength(7);
+    // Everyone else must get a clean "slot taken" (409) or an honest "busy, retry" (503).
+    // A 500 would mean an unhandled database error leaked out.
+    expect(statuses.filter((s) => s !== 201).every((s) => s === 409 || s === 503)).toBe(true);
     // The database itself must also hold exactly one confirmed booking for that slot.
     const stored = await prisma.booking.count({ where: { businessId, startsAt: start, status: "CONFIRMED" } });
     expect(stored).toBe(1);

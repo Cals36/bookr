@@ -12,6 +12,18 @@ const TZ_OFFSET_MIN = Number(process.env.BUSINESS_TZ_OFFSET_MIN ?? 120);
 // Bookings must start on a 30-minute grid so slots line up neatly.
 const SLOT_STEP_MIN = 30;
 
+// How many times to retry a booking that failed only because the database was busy.
+const MAX_ATTEMPTS = 8;
+
+// Errors meaning "another request was writing at the same moment", not "your request is wrong".
+// SQLite allows one writer at a time, so a burst of requests makes some attempts fail this way.
+// P2034 = write conflict, P2028 = couldn't start a transaction in time, P1008 = timed out.
+function isTransient(err: unknown) {
+  const code = (err as { code?: string }).code ?? "";
+  const message = String((err as Error)?.message ?? "");
+  return ["P2034", "P2028", "P1008"].includes(code) || /locked|busy|write conflict|deadlock/i.test(message);
+}
+
 class SlotTakenError extends Error {}
 
 // Turns "09:30" into minutes after midnight (570); returns null if the text isn't a valid time.
@@ -156,29 +168,35 @@ bookingRouter.post("/bookings", requireAuth, requireRole("CUSTOMER"), async (req
   }
   const end = new Date(start.getTime() + service.durationMin * MIN);
 
-  try {
-    // The check and the insert must happen as one unit. Without a transaction, two customers
-    // could both pass the check at the same moment and both get the slot (a race condition).
-    // Serializable makes the database treat the two attempts as if they ran one after the other.
-    const booking = await prisma.$transaction(
-      async (tx) => {
-        const clash = await tx.booking.findFirst({
-          where: { businessId: service.businessId, status: "CONFIRMED", startsAt: { lt: end }, endsAt: { gt: start } },
-        });
-        if (clash) throw new SlotTakenError();
-        return tx.booking.create({
-          data: { startsAt: start, endsAt: end, customerId: res.locals.userId, serviceId: service.id, businessId: service.businessId },
-        });
-      },
-      { isolationLevel: "Serializable" },
-    );
-    res.status(201).json({ booking });
-  } catch (err) {
-    // P2034 is Prisma's code for "two transactions collided"; either way the slot is gone.
-    if (err instanceof SlotTakenError || (err as { code?: string }).code === "P2034") {
-      return res.status(409).json({ error: "That time was just booked. Pick another slot." });
+  // Busy-database failures say nothing about the slot, so retry a few times. On the retry the
+  // overlap check sees the winner's booking and answers with a clean 409.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // The check and the insert must happen as one unit. Without a transaction, two customers
+      // could both pass the check at the same moment and both get the slot (a race condition).
+      // Serializable makes the database treat the two attempts as if they ran one after the other.
+      const booking = await prisma.$transaction(
+        async (tx) => {
+          const clash = await tx.booking.findFirst({
+            where: { businessId: service.businessId, status: "CONFIRMED", startsAt: { lt: end }, endsAt: { gt: start } },
+          });
+          if (clash) throw new SlotTakenError();
+          return tx.booking.create({
+            data: { startsAt: start, endsAt: end, customerId: res.locals.userId, serviceId: service.id, businessId: service.businessId },
+          });
+        },
+        { isolationLevel: "Serializable" },
+      );
+      return res.status(201).json({ booking });
+    } catch (err) {
+      if (err instanceof SlotTakenError) {
+        return res.status(409).json({ error: "That time was just booked. Pick another slot." });
+      }
+      if (!isTransient(err)) throw err;
+      if (attempt >= MAX_ATTEMPTS) return res.status(503).json({ error: "Bookr is busy right now. Please try again." });
+      // Pause a short random time so competing requests don't collide again at the same instant.
+      await new Promise((resolve) => setTimeout(resolve, 25 + Math.random() * 50 * attempt));
     }
-    throw err;
   }
 });
 

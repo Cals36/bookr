@@ -14,6 +14,6 @@ Cancelled bookings keep their row for history but are ignored by the check, so t
 `server/tests/booking.test.ts` covers overlaps, back-to-back bookings, opening hours, the 30-minute grid, cancellation, and a concurrency test that fires eight simultaneous requests for one slot and expects exactly one `201` and seven `409` responses, with one confirmed booking in the database.
 
 ## Known limits and next steps
-- A conflict is returned as `409` immediately. A retry could be added for transient serialization failures.
+- SQLite allows one writer at a time, so under a burst some attempts fail with a "database busy" error. Those are retried (up to 8 times with a short random pause) and then answered with `409`, or `503` if the database stays busy.
 - On PostgreSQL, an exclusion constraint on `(business, time range)` would enforce the rule inside the database itself.
 - Each business is treated as having one provider. Staff members with their own calendars would need the check to be per staff member.
