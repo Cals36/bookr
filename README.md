@@ -104,7 +104,7 @@ To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Ne
 - [ ] Request validation with Zod
 - [ ] Rate limiting on login and registration
 - [ ] Front-end tests (Playwright) and more API tests
-- [ ] Move to PostgreSQL, ideally with an exclusion constraint for bookings
+- [x] Move to PostgreSQL, ideally with an exclusion constraint for bookings
 - [ ] Refresh tokens and httpOnly cookies instead of localStorage
 - [ ] Structured logging and error monitoring
 - [ ] OpenAPI (Swagger) documentation
