@@ -1,5 +1,9 @@
 node_modules
 dist
+# Real environment files hold passwords. Only the .example templates are committed.
 .env
+.env.*
+!.env.example
+!.env.test.example
 *.db
 *.db-journal

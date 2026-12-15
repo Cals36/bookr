@@ -12,6 +12,25 @@ jobs:
     defaults:
       run:
         working-directory: server
+    # A throwaway PostgreSQL database that exists only for this run.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bookr_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bookr_test
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/bookr_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bookr_test
+      TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/bookr_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,9 +44,6 @@ jobs:
       # Type-check the API. Vitest and tsx skip type checking, so this catches errors they miss.
       - run: npm run build
       - run: npm test
-        env:
-          # Tests run against their own SQLite file; vitest.config.ts supplies the rest.
-          NODE_ENV: test
 
   client:
     runs-on: ubuntu-latest

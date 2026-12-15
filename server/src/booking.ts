@@ -16,7 +16,8 @@ const SLOT_STEP_MIN = 30;
 const MAX_ATTEMPTS = 8;
 
 // Errors meaning "another request was writing at the same moment", not "your request is wrong".
-// SQLite allows one writer at a time, so a burst of requests makes some attempts fail this way.
+// With Serializable isolation the database aborts one of two competing transactions, and a burst of
+// requests can also use up the available connections, so some attempts fail this way.
 // P2034 = write conflict, P2028 = couldn't start a transaction in time, P1008 = timed out.
 function isTransient(err: unknown) {
   const code = (err as { code?: string }).code ?? "";
@@ -189,7 +190,10 @@ bookingRouter.post("/bookings", requireAuth, requireRole("CUSTOMER"), async (req
       );
       return res.status(201).json({ booking });
     } catch (err) {
-      if (err instanceof SlotTakenError) {
+      // Normally our own overlap check catches a taken slot. The database's exclusion constraint
+      // (see the migration) is the backstop that refuses an overlap even if two requests slip past it.
+      const message = String((err as Error)?.message ?? "");
+      if (err instanceof SlotTakenError || /exclusion constraint/i.test(message)) {
         return res.status(409).json({ error: "That time was just booked. Pick another slot." });
       }
       if (!isTransient(err)) throw err;

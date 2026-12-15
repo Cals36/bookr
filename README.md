@@ -16,7 +16,7 @@ A full-stack booking platform. Customers find local businesses and book time slo
 
 ## Double-booking protection
 
-The overlap check and the insert run inside one database transaction, so two customers can't both take the same slot. The second attempt is rejected. If the database reports it is busy, the request is retried a few times before an answer is given:
+The overlap check and the insert run inside one database transaction, so two customers can't both take the same slot. The second attempt is rejected. A PostgreSQL exclusion constraint also refuses overlapping bookings inside the database itself, and busy-database errors are retried before an answer is given:
 
 ![409 Conflict when booking a slot that is already taken](docs/double-booking-409.png)
 
@@ -28,22 +28,22 @@ Design notes: [docs/double-booking.md](docs/double-booking.md)
 |---|---|
 | Front end | React, TypeScript, Vite, React Router |
 | API | Node.js, Express, TypeScript |
-| Database | Prisma with SQLite (PostgreSQL planned for production) |
+| Database | PostgreSQL (Neon) with Prisma |
 | Auth | JWT, bcrypt, role-based access control |
 | Tests | Vitest and Supertest |
 | CI | GitHub Actions type-checks, builds and tests on every push |
 
 ## Run it
 
-Needs Node.js 20 or newer. Use two terminals.
+Needs Node.js 20 or newer and a free [Neon](https://neon.com) PostgreSQL project with `dev` and `test` branches. Use two terminals.
 
 **API** (http://localhost:4000)
 ```bash
 cd server
 npm install
 copy .env.example .env      # macOS/Linux: cp .env.example .env
-# open .env and set JWT_SECRET (a command to generate one is inside the file)
-npx prisma migrate dev --name init
+# open .env: paste your Neon dev-branch connection strings and set JWT_SECRET
+npx prisma migrate dev
 npm run dev
 ```
 
@@ -66,7 +66,7 @@ npm run dev
 cd server
 npm test
 ```
-Tests use their own database file (`prisma/test.db`), so they never touch your development data.
+Tests run against the Neon `test` branch. Copy `.env.test.example` to `.env.test` and fill in that branch's connection strings. The tests delete every row in it, so never point it at your dev or production data.
 
 ## API endpoints
 
@@ -121,7 +121,6 @@ To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Ne
 
 ## Known limitations
 
-- SQLite allows one writer at a time. Bursts of simultaneous bookings are retried automatically, but PostgreSQL is the plan for production.
 - Each business has one provider, so a slot taken by one customer is taken for everyone.
 - Every open day shares the same opening hours.
 - Sessions last one hour and there is no refresh token yet.

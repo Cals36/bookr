@@ -2,11 +2,12 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// SQLite needs no install, which keeps setup easy. To move to PostgreSQL later,
-// change the provider to "postgresql" and point DATABASE_URL at your Postgres server.
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // Pooled connection (host contains "-pooler"): used by the running app.
+  url       = env("DATABASE_URL")
+  // Direct connection: used by Prisma Migrate, which doesn't work reliably through the pooler.
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 model User {
@@ -15,7 +16,7 @@ model User {
   name         String
   // Only the bcrypt hash is stored, never the password itself.
   passwordHash String
-  // SQLite has no enum support in Prisma 5, so roles are plain strings: CUSTOMER, OWNER, ADMIN.
+  // Roles are plain strings: CUSTOMER, OWNER or ADMIN.
   role         String     @default("CUSTOMER")
   createdAt    DateTime   @default(now())
   businesses   Business[]
