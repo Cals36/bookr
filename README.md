@@ -4,6 +4,18 @@
 
 A full-stack booking platform. Customers find local businesses and book time slots, and business owners manage their services and bookings. Two people can never book the same slot.
 
+## Live demo
+
+**https://bookr-5ng2.onrender.com**
+
+The demo runs on free hosting, so the first load can take about a minute while the API wakes up. The businesses on it are fictional.
+
+To try it:
+1. Sign up as a customer ("I want to book services"), open a business, pick a date and book a time.
+2. Check **My bookings**, then cancel the booking and watch the time become free again.
+3. Sign up as an owner ("I run a business") in a private window to add services and see the bookings on the dashboard.
+4. For the double-booking protection, load the same free time in two windows, book it in one, then click it in the other.
+
 ## Features
 
 - Customer and owner registration and login (JWT-based authentication, bcrypt password hashing)
@@ -31,6 +43,7 @@ Design notes: [docs/double-booking.md](docs/double-booking.md)
 | Database | PostgreSQL (Neon) with Prisma |
 | Auth | JWT, bcrypt, role-based access control |
 | Tests | Vitest and Supertest |
+| Hosting | Render (API and static front end) and Neon (PostgreSQL), both on free tiers |
 | CI | GitHub Actions type-checks, builds and tests on every push |
 
 ## Run it
@@ -109,7 +122,7 @@ To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Ne
 - [ ] Structured logging and error monitoring
 - [ ] OpenAPI (Swagger) documentation
 - [x] GitHub Actions CI to run the tests on every push
-- [ ] Deploy the front end, API and database
+- [x] Deploy the front end, API and database
 
 **Later, only once real businesses are using it**
 - [ ] Online payments and deposits (for example PayFast)
@@ -121,6 +134,7 @@ To make an admin, change a user's `role` to `ADMIN` with `npx prisma studio`. Ne
 
 ## Known limitations
 
+- Free hosting puts the API to sleep when it is idle, so the first request after a quiet spell is slow.
 - Each business has one provider, so a slot taken by one customer is taken for everyone.
 - Every open day shares the same opening hours.
 - Sessions last one hour and there is no refresh token yet.
