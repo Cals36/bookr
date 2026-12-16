@@ -16,6 +16,8 @@ To try it:
 3. Sign up as an owner ("I run a business") in a private window to add services and see the bookings on the dashboard.
 4. For the double-booking protection, load the same free time in two windows, book it in one, then click it in the other.
 
+![A confirmed booking on the live site](docs/live-my-bookings.png)
+
 ## Features
 
 - Customer and owner registration and login (JWT-based authentication, bcrypt password hashing)
