@@ -55,6 +55,38 @@ bookingRouter.param("id", (_req, res, next, value) =>
   /^\d+$/.test(value) ? next() : res.status(400).json({ error: "Invalid id." }),
 );
 
+// Shared by create and edit, so both enforce exactly the same rules.
+// The "ok" flag lets TypeScript tell a valid result from an error message.
+function parseBusiness(body: Record<string, unknown> | undefined) {
+  const { name, description = "", opensAt, closesAt, openDays = [1, 2, 3, 4, 5] } = body ?? {};
+  const opens = parseTime(opensAt);
+  const closes = parseTime(closesAt);
+  if (typeof name !== "string" || !name.trim()) return { ok: false, error: "Enter a business name." } as const;
+  if (opens === null || closes === null || closes <= opens) {
+    return { ok: false, error: "Use HH:MM times, and closing time must be after opening time." } as const;
+  }
+  const days = Array.isArray(openDays) ? openDays : [];
+  if (!days.length || !days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) {
+    return { ok: false, error: "openDays must be a list of weekday numbers, 0 (Sun) to 6 (Sat)." } as const;
+  }
+  return {
+    ok: true,
+    data: { name: name.trim(), description: String(description), opensAt: opens, closesAt: closes, openDays: days.join(",") },
+  } as const;
+}
+
+function parseService(body: Record<string, unknown> | undefined) {
+  const { name, durationMin, priceCents } = body ?? {};
+  if (typeof name !== "string" || !name.trim()) return { ok: false, error: "Enter a service name." } as const;
+  if (typeof durationMin !== "number" || !Number.isInteger(durationMin) || durationMin < 5 || durationMin > 480) {
+    return { ok: false, error: "Duration must be 5 to 480 minutes." } as const;
+  }
+  if (typeof priceCents !== "number" || !Number.isInteger(priceCents) || priceCents < 0) {
+    return { ok: false, error: "Price must be a whole number of cents." } as const;
+  }
+  return { ok: true, data: { name: name.trim(), durationMin, priceCents } } as const;
+}
+
 // Returns the business if the signed-in user owns it, otherwise the HTTP status and message to send.
 // The "ok" flag lets TypeScript tell the two outcomes apart.
 async function ownedBusiness(businessId: number, userId: number) {
@@ -62,6 +94,14 @@ async function ownedBusiness(businessId: number, userId: number) {
   if (!business) return { ok: false, status: 404, message: "Business not found." } as const;
   if (business.ownerId !== userId) return { ok: false, status: 403, message: "That isn't your business." } as const;
   return { ok: true, business } as const;
+}
+
+// Same idea for a service: it belongs to a business, and the business belongs to an owner.
+async function ownedService(serviceId: number, userId: number) {
+  const service = await prisma.service.findUnique({ where: { id: serviceId }, include: { business: true } });
+  if (!service) return { ok: false, status: 404, message: "Service not found." } as const;
+  if (service.business.ownerId !== userId) return { ok: false, status: 403, message: "That isn't your service." } as const;
+  return { ok: true, service } as const;
 }
 
 // ---------- Businesses and services ----------
@@ -88,34 +128,61 @@ bookingRouter.get("/businesses/:id", async (req, res) => {
 });
 
 bookingRouter.post("/businesses", requireAuth, requireRole("OWNER"), async (req, res) => {
-  const { name, description = "", opensAt, closesAt, openDays = [1, 2, 3, 4, 5] } = req.body ?? {};
-  const opens = parseTime(opensAt);
-  const closes = parseTime(closesAt);
-  if (typeof name !== "string" || !name.trim()) return res.status(400).json({ error: "Enter a business name." });
-  if (opens === null || closes === null || closes <= opens) {
-    return res.status(400).json({ error: "Use HH:MM times, and closing time must be after opening time." });
-  }
-  const days = Array.isArray(openDays) ? openDays : [];
-  if (!days.length || !days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) {
-    return res.status(400).json({ error: "openDays must be a list of weekday numbers, 0 (Sun) to 6 (Sat)." });
-  }
-  const business = await prisma.business.create({
-    data: { name: name.trim(), description: String(description), opensAt: opens, closesAt: closes, openDays: days.join(","), ownerId: res.locals.userId },
-  });
+  const parsed = parseBusiness(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const business = await prisma.business.create({ data: { ...parsed.data, ownerId: res.locals.userId } });
   res.status(201).json({ business });
+});
+
+bookingRouter.patch("/businesses/:id", requireAuth, requireRole("OWNER"), async (req, res) => {
+  const owned = await ownedBusiness(Number(req.params.id), res.locals.userId);
+  if (!owned.ok) return res.status(owned.status).json({ error: owned.message });
+  const parsed = parseBusiness(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  // Existing bookings keep their own start and end times, so changing the hours never rewrites history.
+  const business = await prisma.business.update({ where: { id: owned.business.id }, data: parsed.data });
+  res.json({ business });
+});
+
+bookingRouter.delete("/businesses/:id", requireAuth, requireRole("OWNER"), async (req, res) => {
+  const owned = await ownedBusiness(Number(req.params.id), res.locals.userId);
+  if (!owned.ok) return res.status(owned.status).json({ error: owned.message });
+  // Cancelled bookings count too: they are the business's history, and the database links them to it.
+  const bookings = await prisma.booking.count({ where: { businessId: owned.business.id } });
+  if (bookings > 0) {
+    return res.status(409).json({ error: "This business has bookings, so it can't be deleted. Its history is kept." });
+  }
+  await prisma.business.delete({ where: { id: owned.business.id } }); // its services are deleted with it
+  res.json({ deleted: true });
 });
 
 bookingRouter.post("/businesses/:id/services", requireAuth, requireRole("OWNER"), async (req, res) => {
   const owned = await ownedBusiness(Number(req.params.id), res.locals.userId);
   if (!owned.ok) return res.status(owned.status).json({ error: owned.message });
-
-  const { name, durationMin, priceCents } = req.body ?? {};
-  if (typeof name !== "string" || !name.trim()) return res.status(400).json({ error: "Enter a service name." });
-  if (!Number.isInteger(durationMin) || durationMin < 5 || durationMin > 480) return res.status(400).json({ error: "Duration must be 5 to 480 minutes." });
-  if (!Number.isInteger(priceCents) || priceCents < 0) return res.status(400).json({ error: "Price must be a whole number of cents." });
-
-  const service = await prisma.service.create({ data: { name: name.trim(), durationMin, priceCents, businessId: owned.business.id } });
+  const parsed = parseService(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const service = await prisma.service.create({ data: { ...parsed.data, businessId: owned.business.id } });
   res.status(201).json({ service });
+});
+
+bookingRouter.patch("/services/:id", requireAuth, requireRole("OWNER"), async (req, res) => {
+  const owned = await ownedService(Number(req.params.id), res.locals.userId);
+  if (!owned.ok) return res.status(owned.status).json({ error: owned.message });
+  const parsed = parseService(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const service = await prisma.service.update({ where: { id: owned.service.id }, data: parsed.data });
+  res.json({ service });
+});
+
+bookingRouter.delete("/services/:id", requireAuth, requireRole("OWNER"), async (req, res) => {
+  const owned = await ownedService(Number(req.params.id), res.locals.userId);
+  if (!owned.ok) return res.status(owned.status).json({ error: owned.message });
+  const bookings = await prisma.booking.count({ where: { serviceId: owned.service.id } });
+  if (bookings > 0) {
+    return res.status(409).json({ error: "This service has bookings, so it can't be deleted. Its history is kept." });
+  }
+  await prisma.service.delete({ where: { id: owned.service.id } });
+  res.json({ deleted: true });
 });
 
 // ---------- Availability ----------

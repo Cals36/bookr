@@ -176,6 +176,70 @@ describe("booking rules", () => {
   });
 });
 
+describe("managing businesses and services", () => {
+  // A throwaway business with no bookings, so deleting it can succeed.
+  let tmpBusinessId: number;
+  let tmpServiceId: number;
+
+  beforeAll(async () => {
+    const b = await request(app).post("/api/businesses").set(auth(ownerToken))
+      .send({ name: "Temp Salon", opensAt: "09:00", closesAt: "17:00", openDays: [1, 2, 3, 4, 5] });
+    tmpBusinessId = b.body.business.id;
+    const s = await request(app).post(`/api/businesses/${tmpBusinessId}/services`).set(auth(ownerToken))
+      .send({ name: "Trim", durationMin: 30, priceCents: 10000 });
+    tmpServiceId = s.body.service.id;
+  });
+
+  it("lets an owner edit their service", async () => {
+    const res = await request(app).patch(`/api/services/${tmpServiceId}`).set(auth(ownerToken))
+      .send({ name: "Trim and style", durationMin: 45, priceCents: 12000 });
+    expect(res.status).toBe(200);
+    expect(res.body.service).toMatchObject({ name: "Trim and style", durationMin: 45, priceCents: 12000 });
+  });
+
+  it("rejects an invalid service edit", async () => {
+    const res = await request(app).patch(`/api/services/${tmpServiceId}`).set(auth(ownerToken))
+      .send({ name: "Trim", durationMin: 1, priceCents: 12000 });
+    expect(res.status).toBe(400);
+  });
+
+  it("stops other owners and customers editing or deleting", async () => {
+    const edit = { name: "Hijack", durationMin: 30, priceCents: 100 };
+    expect((await request(app).patch(`/api/services/${tmpServiceId}`).set(auth(otherOwnerToken)).send(edit)).status).toBe(403);
+    expect((await request(app).patch(`/api/services/${tmpServiceId}`).set(auth(customerToken)).send(edit)).status).toBe(403);
+    expect((await request(app).delete(`/api/services/${tmpServiceId}`).set(auth(otherOwnerToken))).status).toBe(403);
+    const business = { name: "Hijack", opensAt: "09:00", closesAt: "17:00", openDays: [1] };
+    expect((await request(app).patch(`/api/businesses/${tmpBusinessId}`).set(auth(otherOwnerToken)).send(business)).status).toBe(403);
+    expect((await request(app).delete(`/api/businesses/${tmpBusinessId}`).set(auth(otherOwnerToken))).status).toBe(403);
+  });
+
+  it("lets an owner edit their business, and validates the hours", async () => {
+    const ok = await request(app).patch(`/api/businesses/${tmpBusinessId}`).set(auth(ownerToken))
+      .send({ name: "Temp Salon & Spa", description: "Renamed", opensAt: "08:00", closesAt: "16:00", openDays: [1, 2, 3] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.business).toMatchObject({ name: "Temp Salon & Spa", opensAt: 480, closesAt: 960, openDays: "1,2,3" });
+
+    const bad = await request(app).patch(`/api/businesses/${tmpBusinessId}`).set(auth(ownerToken))
+      .send({ name: "Temp Salon", opensAt: "17:00", closesAt: "09:00", openDays: [1] });
+    expect(bad.status).toBe(400);
+  });
+
+  it("refuses to delete a service or business that has bookings", async () => {
+    // The main test business and service already have bookings from the tests above.
+    expect((await request(app).delete(`/api/services/${shortServiceId}`).set(auth(ownerToken))).status).toBe(409);
+    expect((await request(app).delete(`/api/businesses/${businessId}`).set(auth(ownerToken))).status).toBe(409);
+  });
+
+  it("deletes a service, then a business, when there are no bookings", async () => {
+    expect((await request(app).delete(`/api/services/${tmpServiceId}`).set(auth(ownerToken))).status).toBe(200);
+    const after = await request(app).get(`/api/businesses/${tmpBusinessId}`);
+    expect(after.body.business.services).toHaveLength(0);
+
+    expect((await request(app).delete(`/api/businesses/${tmpBusinessId}`).set(auth(ownerToken))).status).toBe(200);
+    expect((await request(app).get(`/api/businesses/${tmpBusinessId}`)).status).toBe(404);
+  });
+});
+
 describe("concurrency", () => {
   it("lets exactly one of many simultaneous requests win a slot", async () => {
     const start = slotAt(14);

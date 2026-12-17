@@ -25,7 +25,7 @@ To try it:
 - Business discovery: browse businesses, opening hours, services and prices
 - Booking flow: pick a service and date, see free times, book, and cancel
 - Customer area: "My bookings" with upcoming and cancelled bookings
-- Owner dashboard: create businesses, add services, see and cancel bookings
+- Owner dashboard: create businesses, add services, edit or delete them (deleting is blocked once bookings exist), see and cancel bookings
 - Double-booking protection (below), covered by automated tests
 
 ## Double-booking protection
@@ -94,7 +94,9 @@ Tests run against the Neon `test` branch. Copy `.env.test.example` to `.env.test
 | GET | /api/businesses, /api/businesses/:id | public |
 | GET | /api/businesses/mine | OWNER |
 | POST | /api/businesses | OWNER |
+| PATCH, DELETE | /api/businesses/:id | OWNER of that business |
 | POST | /api/businesses/:id/services | OWNER of that business |
+| PATCH, DELETE | /api/services/:id | OWNER of that service's business |
 | GET | /api/businesses/:id/availability?serviceId=&date=YYYY-MM-DD | public |
 | POST | /api/bookings | CUSTOMER |
 | GET | /api/bookings/mine | logged in |
